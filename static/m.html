@@ -72,8 +72,9 @@
     border-radius:8px; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; }
   .sheet-head button svg { width:17px; height:17px; }
   .acct { margin-bottom:16px; }
-  .acct-name { font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.5px;
+  .acct-name { display:flex; align-items:center; gap:6px; font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.5px;
     color:var(--muted); margin-bottom:8px; }
+  .acct-name svg { width:14px; height:14px; flex:none; }
   .uwin { margin-bottom:11px; }
   .uwin-top { display:flex; justify-content:space-between; align-items:baseline; font-size:13px; margin-bottom:5px; }
   .uwin-top b { font-weight:700; font-variant-numeric:tabular-nums; }
@@ -830,20 +831,27 @@
   function uwin(label, w, kind) {
     if (!w) return '';
     const u = Math.round(w.utilization || 0);
-    const reset = kind === 'week' ? ('resets ' + fmtWeek(w.resets_at)) : ('resets ' + fmtTime(w.resets_at));
+    const reset = w.resets_at ? ('resets ' + (kind === 'week' ? fmtWeek(w.resets_at) : fmtTime(w.resets_at))) : '';
     return `<div class="uwin"><div class="uwin-top"><span>${label}</span><b>${u}%</b></div>
       <div class="bar"><span class="${barCls(u)}" style="width:${Math.min(u,100)}%"></span></div>
       <div class="uwin-reset">${reset}</div></div>`;
   }
-  function acct(name, a) {
+  const USAGE_ICONS = {
+    home: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/><path d="M9 21v-6h6v6"/></svg>',
+    work: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/><path d="M2 13h20"/></svg>',
+    antigravity: '<svg viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="ag-gm" x1="2" y1="21" x2="22" y2="3" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#4285f4"/><stop offset="35%" stop-color="#34a853"/><stop offset="70%" stop-color="#fbbc04"/><stop offset="100%" stop-color="#ea4335"/></linearGradient></defs><path fill="url(#ag-gm)" d="M12 2.2c1.15 0 2.1.68 2.85 2.05l6.45 12.1c1.1 2.05.25 4.25-1.65 4.75-1.3.35-2.6-.25-3.45-1.55l-2.35-3.6c-.85-1.3-2.85-1.3-3.7 0l-2.35 3.6c-.85 1.3-2.15 1.9-3.45 1.55-1.9-.5-2.75-2.7-1.65-4.75l6.45-12.1C9.9 2.88 10.85 2.2 12 2.2Z"/></svg>',
+  };
+  function acct(name, icons, a) {
     if (!a) return '';
-    return `<div class="acct"><div class="acct-name">${name}</div>${uwin('5-hour window', a.five_hour, '5h')}${uwin('Weekly', a.seven_day, 'week')}</div>`;
+    return `<div class="acct"><div class="acct-name">${icons}<span>${name}</span></div>${uwin('5-hour window', a.five_hour, '5h')}${uwin('Weekly', a.seven_day, 'week')}</div>`;
   }
   async function loadUsage(force) {
     if (force) usageRefresh.querySelector('svg').classList.add('spin');
     try {
       const d = await fetch('/api/limits' + (force ? '?force=1' : '')).then(r => r.json());
-      const html = acct('Personal', d.personal) + acct('Work', d.work);
+      const html = acct('Personal', AGENT_ICON.claude + USAGE_ICONS.home, d.personal)
+        + acct('Work', AGENT_ICON.claude + USAGE_ICONS.work, d.work)
+        + acct('Antigravity', USAGE_ICONS.antigravity, d.gemini);
       usageBody.innerHTML = html || '<div class="u-empty">No usage data.</div>';
     } catch (_) {
       usageBody.innerHTML = '<div class="u-empty">Couldn\'t load usage.</div>';
