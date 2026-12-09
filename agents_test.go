@@ -22,14 +22,22 @@ func TestDetectAgent(t *testing.T) {
 		{"node", "OC | Fix the build", agentOpenCode},
 		{"codex", "", agentCodex},
 		{"node", "Codex", agentCodex},
+		{"agy", "agy", agentAgy},
+		{"agy", "", agentAgy},
+		{"antigravity", "", agentAgy},
+		{"antigravity-cli", "Antigravity", agentAgy},
+		{"node", "Antigravity", agentAgy},
 		// A Claude session named after another agent stays Claude.
 		{"2.1.330", "✳ Add opencode and pi support", agentClaude},
+		{"2.1.330", "✳ Add agy and antigravity support", agentClaude},
 		// A shell keeps the last program's title.
 		{"zsh", "π - my-app", ""},
 		{"zsh", "Claude Code", ""},
+		{"zsh", "agy", ""},
 		// Other programs that only mention an agent.
 		{"ruby", "brew install some-tap/opencode-v2", ""},
 		{"nvim", "nvim opencode.json", ""},
+		{"nvim", "nvim antigravity.md", ""},
 		{"node", "pnpm dev", ""},
 		{"node", "pi-calculator", ""},
 	}
@@ -44,6 +52,7 @@ func TestPaneLabel(t *testing.T) {
 	cases := map[[2]string]string{
 		{"node", "π - app"}:      "pi",
 		{"opencode", ""}:         "opencode",
+		{"agy", "agy"}:           "agy",
 		{"nvim", "nvim main.go"}: "nvim",
 		{"zsh", "π - app"}:       "shell",
 		{"node", "pnpm dev"}:     "node",
@@ -116,6 +125,35 @@ func TestPiLoaderStatus(t *testing.T) {
 	printed := "  ⎿  ⠋ Installing dependencies\n" + rule + "\n"
 	if st, _ := parseTerminalStatus(printed); st != "idle" {
 		t.Errorf("printed spinner: %q", st)
+	}
+}
+
+func TestAgyTerminalStatus(t *testing.T) {
+	rule := "────────────────────────────────────────────────────────────"
+	busy := "● Ran 2 commands\n⣯  Running command... 3s\n" + rule + "\n>\n" + rule + "\nesc to cancel     auto · Gemini 4 Neon · high\n"
+	if st, act := parseTerminalStatus(busy); st != "working" || act != "Running command… 3s" {
+		t.Errorf("busy agy screen: %q %q", st, act)
+	}
+	thinking := "⠋  Thinking...\n" + rule + "\n>\n" + rule + "\nesc to cancel     auto · Gemini 4 Neon · high\n"
+	if st, act := parseTerminalStatus(thinking); st != "working" || act != "Thinking…" {
+		t.Errorf("thinking agy screen: %q %q", st, act)
+	}
+	footerOnly := "output line\n" + rule + "\n>\n" + rule + "\nesc to cancel     auto · Gemini 4 Neon · high\n"
+	if st, act := parseTerminalStatus(footerOnly); st != "working" || act != "Working…" {
+		t.Errorf("footer-only agy screen: %q %q", st, act)
+	}
+	idle := "done\n" + rule + "\n>\n" + rule + "\nauto · Gemini 4 Neon · high\n"
+	if st, _ := parseTerminalStatus(idle); st != "idle" {
+		t.Errorf("idle agy screen: %q", st)
+	}
+}
+
+func TestAgyLaunchAndResumeCommands(t *testing.T) {
+	if got := agentCommand(agentAgy); got != "agy" {
+		t.Errorf("agentCommand(agentAgy) = %q, want agy", got)
+	}
+	if got := resumeCommand(agentAgy); got != "agy --continue" {
+		t.Errorf("resumeCommand(agentAgy) = %q, want agy --continue", got)
 	}
 }
 

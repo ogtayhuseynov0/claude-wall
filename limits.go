@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -118,15 +119,26 @@ func fetchUsageLimits(token string) *usageResp {
 	return &u
 }
 
-// cache so we hit the API (and the keychain) at most once per account per TTL,
-// avoiding repeated keychain-access prompts and rate-limit churn.
-type limitsCache struct {
-	mu   sync.Mutex
-	at   map[string]time.Time
-	data map[string]*usageResp
+// cache so we hit the API (and the keychain / agy CLI) at most once per
+// account per TTL, deduplicating concurrent misses so parallel clients don't
+// stampede.
+type limitsCall struct {
+	done chan struct{}
+	val  *usageResp
 }
 
-var limitsC = &limitsCache{at: map[string]time.Time{}, data: map[string]*usageResp{}}
+type limitsCache struct {
+	mu       sync.Mutex
+	at       map[string]time.Time
+	data     map[string]*usageResp
+	inflight map[string]*limitsCall
+}
+
+var limitsC = &limitsCache{
+	at:       map[string]time.Time{},
+	data:     map[string]*usageResp{},
+	inflight: map[string]*limitsCall{},
+}
 
 func (c *limitsCache) getOrFetch(account string, fetch func() *usageResp) *usageResp {
 	c.mu.Lock()
@@ -135,6 +147,13 @@ func (c *limitsCache) getOrFetch(account string, fetch func() *usageResp) *usage
 		c.mu.Unlock()
 		return u
 	}
+	if call, ok := c.inflight[account]; ok {
+		c.mu.Unlock()
+		<-call.done
+		return call.val
+	}
+	call := &limitsCall{done: make(chan struct{})}
+	c.inflight[account] = call
 	c.mu.Unlock()
 
 	u := fetch()
@@ -142,6 +161,9 @@ func (c *limitsCache) getOrFetch(account string, fetch func() *usageResp) *usage
 	c.mu.Lock()
 	c.at[account] = time.Now()
 	c.data[account] = u
+	delete(c.inflight, account)
+	call.val = u
+	close(call.done)
 	c.mu.Unlock()
 	return u
 }
@@ -448,7 +470,111 @@ func parseGeminiUsage(summaryBody, quotaBody []byte) *usageResp {
 	return &out
 }
 
+// agyBin locates the Antigravity CLI binary even when the server was launched
+// from Finder (minimal PATH without ~/.local/bin).
+func agyBin() string {
+	if p, err := exec.LookPath("agy"); err == nil {
+		return p
+	}
+	home, _ := os.UserHomeDir()
+	for _, cand := range []string{
+		filepath.Join(home, ".local", "bin", "agy"),
+		"/opt/homebrew/bin/agy",
+		"/usr/local/bin/agy",
+	} {
+		if fi, err := os.Stat(cand); err == nil && !fi.IsDir() {
+			return cand
+		}
+	}
+	return ""
+}
+
+type agyUsageCLIResp struct {
+	Command struct {
+		Data struct {
+			Groups []struct {
+				Name    string `json:"name"`
+				Buckets []struct {
+					ID                string   `json:"id"`
+					Window            string   `json:"window"`
+					ResetTime         string   `json:"reset_time"`
+					RemainingFraction *float64 `json:"remaining_fraction"`
+				} `json:"buckets"`
+			} `json:"groups"`
+		} `json:"data"`
+	} `json:"command"`
+}
+
+// parseAgyCLIUsage extracts the worst 5-hour and weekly utilization across all
+// model groups returned by `agy usage --json` (both Gemini Models and Claude/GPT).
+func parseAgyCLIUsage(body []byte) *usageResp {
+	if i := bytes.IndexByte(body, '{'); i > 0 {
+		body = body[i:]
+	}
+	var resp agyUsageCLIResp
+	if json.Unmarshal(body, &resp) != nil {
+		return nil
+	}
+	var out usageResp
+	var gotAny, has5h, hasWeek bool
+	for _, g := range resp.Command.Data.Groups {
+		for _, b := range g.Buckets {
+			if b.RemainingFraction == nil {
+				continue
+			}
+			u := fractionToUtilization(*b.RemainingFraction)
+			win := strings.ToLower(b.Window)
+			switch {
+			case win == "5h" || strings.Contains(b.ID, "5h"):
+				if !has5h || u > out.FiveHour.Utilization {
+					out.FiveHour.Utilization = u
+					if b.ResetTime != "" && u > 0 {
+						out.FiveHour.ResetsAt = b.ResetTime
+					}
+				}
+				has5h = true
+				gotAny = true
+			case win == "weekly" || strings.Contains(b.ID, "weekly"):
+				if !hasWeek || u > out.SevenDay.Utilization {
+					out.SevenDay.Utilization = u
+					if b.ResetTime != "" && u > 0 {
+						out.SevenDay.ResetsAt = b.ResetTime
+					}
+				}
+				hasWeek = true
+				gotAny = true
+			}
+		}
+	}
+	if !gotAny {
+		return nil
+	}
+	return &out
+}
+
+func fetchAgyCLIUsageLimits() *usageResp {
+	bin := agyBin()
+	if bin == "" {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, bin, "usage", "--json").Output()
+	if err != nil || len(out) == 0 {
+		return nil
+	}
+	return parseAgyCLIUsage(out)
+}
+
 func fetchGeminiUsageLimits() *usageResp {
+	// Prefer the official `agy usage --json` CLI: it returns the current
+	// Gemini Models (Gemini 4 etc.) + Claude/GPT quota groups using agy's own
+	// auth, whereas the legacy v1internal endpoint with the pi-agy client omits
+	// the Gemini Models group.
+	if u := fetchAgyCLIUsageLimits(); u != nil {
+		return u
+	}
+
 	entry := readGeminiAuth()
 	if entry == nil {
 		return nil

@@ -4,12 +4,14 @@ import "strings"
 
 // Agents claude-wall recognizes in tmux panes. Claude Code and Codex report
 // status through Claude Code hooks or the terminal; OpenCode and Pi report it
-// through the small plugins that `claude-wall init` installs (integrations/).
+// through the small plugins that `claude-wall init` installs (integrations/);
+// Antigravity (`agy`) reports status via its terminal spinner.
 const (
 	agentClaude   = "claude"
 	agentCodex    = "codex"
 	agentOpenCode = "opencode"
 	agentPi       = "pi"
+	agentAgy      = "agy"
 )
 
 var shellCmds = map[string]bool{"zsh": true, "bash": true, "sh": true, "fish": true}
@@ -38,6 +40,10 @@ func detectAgent(cmd, title string) string {
 		return agentOpenCode
 	case cmd == "codex" || strings.Contains(lowTitle, "codex"):
 		return agentCodex
+	// Antigravity CLI (`agy`) is a native binary; also recognize wrapper launches.
+	case cmd == "agy" || cmd == "antigravity" || cmd == "antigravity-cli" ||
+		((cmd == "node" || cmd == "bun") && (lowTitle == "agy" || strings.Contains(lowTitle, "antigravity"))):
+		return agentAgy
 	}
 	return ""
 }

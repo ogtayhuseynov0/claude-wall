@@ -71,7 +71,7 @@ func main() {
 			fatal("failed to detect panes: %v", err)
 		}
 		if len(panes) == 0 {
-			fatal("no agent panes found (Claude Code, Codex, OpenCode or Pi)")
+			fatal("no agent panes found (Claude Code, Codex, OpenCode, Pi or Antigravity)")
 		}
 		fmt.Println()
 		fmt.Printf("  %-22s %-20s %s\n", "TARGET", "DIRECTORY", "BRANCH")
@@ -159,7 +159,7 @@ type claudePane struct {
 	Dir     string `json:"dir"`     // full path
 	DirName string `json:"dirName"` // basename
 	Branch  string `json:"branch"`
-	Agent   string `json:"agent"`             // "claude" | "codex" | "opencode" | "pi"
+	Agent   string `json:"agent"`             // "claude" | "codex" | "opencode" | "pi" | "agy"
 	Profile string `json:"profile,omitempty"` // claude account: "" personal, "work", …
 	Cols    string `json:"cols,omitempty"`    // pane width
 	Rows    string `json:"rows,omitempty"`    // pane height

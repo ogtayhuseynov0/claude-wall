@@ -110,3 +110,32 @@ func TestParseGeminiUsageEmpty(t *testing.T) {
 		t.Errorf("expected nil for empty inputs, got %+v", u)
 	}
 }
+
+func TestParseAgyCLIUsage(t *testing.T) {
+	raw := []byte(`{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[
+		{"name":"Gemini Models","buckets":[
+			{"id":"gemini-weekly","window":"weekly","remaining_fraction":0.989077,"reset_time":"2026-12-16T15:53:36Z"},
+			{"id":"gemini-5h","window":"5h","remaining_fraction":0.96757,"reset_time":"2026-12-09T20:53:36Z"}
+		]},
+		{"name":"Claude and GPT models","buckets":[
+			{"id":"3p-weekly","window":"weekly","remaining_fraction":1},
+			{"id":"3p-5h","window":"5h","remaining_fraction":1}
+		]}
+	]}}}`)
+	u := parseAgyCLIUsage(raw)
+	if u == nil {
+		t.Fatal("expected non-nil usageResp")
+	}
+	if u.FiveHour.Utilization != 3.2 {
+		t.Errorf("FiveHour.Utilization = %v, want 3.2", u.FiveHour.Utilization)
+	}
+	if u.FiveHour.ResetsAt != "2026-12-09T20:53:36Z" {
+		t.Errorf("FiveHour.ResetsAt = %v, want 2026-12-09T20:53:36Z", u.FiveHour.ResetsAt)
+	}
+	if u.SevenDay.Utilization != 1.1 {
+		t.Errorf("SevenDay.Utilization = %v, want 1.1", u.SevenDay.Utilization)
+	}
+	if u.SevenDay.ResetsAt != "2026-12-16T15:53:36Z" {
+		t.Errorf("SevenDay.ResetsAt = %v, want 2026-12-16T15:53:36Z", u.SevenDay.ResetsAt)
+	}
+}

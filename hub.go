@@ -471,6 +471,14 @@ var progressRe = regexp.MustCompile(`[\x{25b0}\x{25b1}][\x{25b0}\x{25b1}\s]*(\d{
 var piLoaderRe = regexp.MustCompile(
 	`^[\x{2500}-\x{257f}]+\s+[\x{2801}-\x{28ff}]\s+(\p{Lu}[^\x{2500}-\x{257f}]{0,60}?)\s+[\x{2500}-\x{257f}]+$`)
 
+// agySpinnerRe matches Antigravity CLI's busy line, e.g.
+//   "⣯  Running command... 3s"
+//   "⠋  Thinking..."
+// Paired with agy's bottom "esc to cancel" footer so printed braille spinners
+// inside command output never false-fire. Group 1 = label, group 2 = elapsed.
+var agySpinnerRe = regexp.MustCompile(
+	`^[\x{2801}-\x{28ff}]\s+(\p{Lu}[^\n]{0,60}?)(?:\.\.\.|\x{2026})(?:\s+(\d+[hms](?:\s*\d+[ms])*))?$`)
+
 // spinnerActivity builds a short card label from the spinner verb + the leading
 // part of the parenthetical (the elapsed timer, before the first " · ").
 // e.g. verb="Compacting", paren="1m 12s · ↓ 3.1k tokens" → "Compacting… 1m 12s".
@@ -489,7 +497,8 @@ func spinnerActivity(verb, paren string) string {
 
 func parseTerminalStatus(content string) (string, string) {
 	lines := strings.Split(content, "\n")
-	pct := "" // progress-bar % seen below the spinner (compaction), if any
+	pct := ""      // progress-bar % seen below the spinner (compaction), if any
+	agyBusy := false // agy footer ("esc to cancel …") seen while a turn is running
 	checked := 0
 	for i := len(lines) - 1; i >= 0 && checked < 15; i-- {
 		plain := ansiRegex.ReplaceAllString(lines[i], "")
@@ -503,6 +512,12 @@ func parseTerminalStatus(content string) (string, string) {
 			continue
 		}
 		checked++
+		// Antigravity CLI shows "esc to cancel" on its bottom status bar only
+		// while a turn is running; scanning bottom-up sees it before the spinner.
+		if strings.HasPrefix(plain, "esc to cancel") {
+			agyBusy = true
+			continue
+		}
 		// Progress bar under the spinner (compaction). Scanned first going up,
 		// so pct is set by the time we reach the spinner line above it.
 		if m := progressRe.FindStringSubmatch(plain); m != nil {
@@ -522,10 +537,22 @@ func parseTerminalStatus(content string) (string, string) {
 		if m := piLoaderRe.FindStringSubmatch(plain); m != nil {
 			return "working", strings.TrimRight(m[1], ".\u2026") + "\u2026"
 		}
+		if agyBusy {
+			if m := agySpinnerRe.FindStringSubmatch(plain); m != nil {
+				act := strings.TrimSpace(m[1]) + "\u2026"
+				if m[2] != "" {
+					act += " " + m[2]
+				}
+				return "working", act
+			}
+		}
 		// Tool actively running (e.g. "Bash Running\u2026")
 		if strings.HasSuffix(plain, "Running\u2026") || strings.HasSuffix(plain, "Running...") {
 			return "working", strings.TrimLeft(plain, "\u00b7\u2722\u2733\u2736\u273b\u273d\u2217\u23fa ")
 		}
+	}
+	if agyBusy {
+		return "working", "Working\u2026"
 	}
 	return "idle", ""
 }

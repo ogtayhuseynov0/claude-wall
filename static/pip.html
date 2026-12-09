@@ -158,6 +158,7 @@
         <button data-acct="codex">Codex</button>
         <button data-acct="opencode">OpenCode</button>
         <button data-acct="pi">Pi</button>
+        <button data-acct="agy">Antigravity</button>
       </div>
       <div class="rm-actions">
         <button id="rmCancel" class="rm-btn">Cancel</button>
@@ -439,7 +440,7 @@
     const remain = (Array.isArray(list) ? list : []).filter((p) => p.target !== t);
     if (remain.length) {
       // Prefer an agent pane (Claude first), else the active/first one.
-      const AGENTS = ['claude', 'codex', 'opencode', 'pi'];
+      const AGENTS = ['claude', 'codex', 'opencode', 'pi', 'agy'];
       const pick = AGENTS.map((a) => remain.find((p) => p.label === a)).find(Boolean)
         || remain.find((p) => p.active) || remain[0];
       switchTo(pick.target);

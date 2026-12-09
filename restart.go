@@ -136,6 +136,8 @@ func resumeCommand(account string) string {
 		return "opencode --continue"
 	case agentPi:
 		return "pi --continue"
+	case agentAgy:
+		return "agy --continue"
 	case "claude-work":
 		return `CLAUDE_CONFIG_DIR="$HOME/.claude-ts" claude --continue`
 	default:
@@ -184,7 +186,7 @@ func handleRestartAgent(w http.ResponseWriter, r *http.Request) {
 	json.NewDecoder(r.Body).Decode(&req)
 	account := req.Account
 	switch account {
-	case "claude", "claude-work", agentCodex, agentOpenCode, agentPi:
+	case "claude", "claude-work", agentCodex, agentOpenCode, agentPi, agentAgy:
 		// explicit choice
 	default:
 		account = paneAccount(*pane)
